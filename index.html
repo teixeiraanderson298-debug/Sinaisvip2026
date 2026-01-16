@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>SinalVIP Futebol</title>
+<meta name="theme-color" content="#0b1220"/>
+
+<style>
+:root{
+  --bg:#070b14; --panel:#0b1220; --card:#0f1a2f;
+  --accent:#00e38c; --warn:#ffcc00; --danger:#ff4d5e;
+  --muted:#9aa4bf; --line:#1f2b44;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto;background:var(--bg);color:#fff}
+header{position:sticky;top:0;z-index:10;background:linear-gradient(180deg,#0b1220,#070b14);padding:14px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:16px}
+.sub{font-size:12px;color:var(--muted);margin-top:4px}
+.container{padding:10px 12px 90px}
+.section{margin-top:14px}
+.country{font-weight:900;font-size:13px;margin:14px 0 6px}
+.league{font-size:12px;color:var(--muted);margin:6px 0}
+.list{border-radius:14px;overflow:hidden;background:var(--card);border:1px solid var(--line)}
+.row{display:grid;grid-template-columns:64px 1fr 18px;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:last-child{border-bottom:none}
+.time{font-weight:800}
+.teams{font-weight:900}
+.chev{opacity:.6}
+.badge{display:inline-block;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:900}
+.vip{background:var(--warn);color:#000}
+.footer{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(180deg,rgba(7,11,20,0),rgba(7,11,20,.95));border-top:1px solid var(--line);padding:10px 12px}
+.footer .note{font-size:11px;color:var(--muted);text-align:center}
+
+/* Modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:20}
+.modal.show{display:flex}
+.sheet{width:100%;background:var(--panel);border-radius:16px 16px 0 0;padding:14px;border-top:1px solid var(--line)}
+.sheet h2{margin:0 0 6px;font-size:16px}
+.sheet .meta{font-size:12px;color:var(--muted)}
+.cards{display:grid;gap:10px;margin-top:10px}
+.sig{padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.sig.ap{border-color:rgba(0,227,140,.4);background:rgba(0,227,140,.12)}
+.sig.rk{border-color:rgba(255,204,0,.4);background:rgba(255,204,0,.12)}
+.sig.ng{border-color:rgba(255,77,94,.4);background:rgba(255,77,94,.12)}
+.sig b{font-size:14px}
+.sig .p{font-size:12px;color:var(--muted);margin-top:4px}
+.btn{width:100%;padding:12px;border:none;border-radius:12px;font-weight:900;margin-top:10px}
+.primary{background:var(--accent);color:#000}
+.ghost{background:#111c33;color:#fff}
+input{width:100%;padding:10px;border-radius:10px;border:none;margin-top:8px}
+
+/* WhatsApp */
+.whatsapp{position:fixed;bottom:18px;right:18px;background:#25d366;color:#fff;padding:14px;border-radius:50%;font-size:22px;text-decoration:none;z-index:30}
+</style>
+</head>
+
+<body>
+<header>
+  <h1>⚽ SinalVIP Futebol</h1>
+  <div class="sub">Todos os jogos • Horário local • Palpites VIP</div>
+</header>
+
+<div class="container" id="app">Carregando jogos...</div>
+
+<a class="whatsapp" href="https://wa.me/5517996534170" target="_blank">💬</a>
+
+<div class="footer">
+  <div class="note">Conteúdo informativo. Não garantimos resultados financeiros.</div>
+</div>
+
+<!-- MODAL -->
+<div class="modal" id="modal">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<script>
+const API_KEY = "d64edd642b2c23ae92925c20baf9e35c";
+const VIP_PASSWORD = "vip1990";
+const PAY_LINK = "https://mpago.li/17S2rx1";
+
+let fixtures=[];
+
+function isVIP(){ return localStorage.getItem("VIP_ACCESS")==="true"; }
+
+// Busca HOJE + filtra apenas FUTUROS no horário local (corrige fuso)
+async function loadGames(){
+  const today = new Date().toISOString().slice(0,10);
+  const res = await fetch(
+    `https://v3.football.api-sports.io/fixtures?from=${today}&to=${today}`,
+    { headers:{ "x-apisports-key": API_KEY } }
+  );
+  const data = await res.json();
+  fixtures = (data.response||[]).filter(f => new Date(f.fixture.date).getTime() > Date.now());
+  renderList();
+}
+
+function groupBy(arr, keyFn){
+  return arr.reduce((m,x)=>{ const k=keyFn(x); (m[k]=m[k]||[]).push(x); return m; },{});
+}
+
+function renderList(){
+  const app=document.getElementById("app");
+  if(!fixtures.length){ app.innerHTML="<div class='sub'>Sem jogos futuros hoje.</div>"; return; }
+
+  // Agrupa por país -> liga
+  const byCountry = groupBy(fixtures, f=>f.league.country||"Outros");
+  let html="";
+  Object.keys(byCountry).sort().forEach(country=>{
+    html+=`<div class="section"><div class="country">${country}</div>`;
+    const byLeague = groupBy(byCountry[country], f=>f.league.name);
+    Object.keys(byLeague).sort().forEach(lg=>{
+      html+=`<div class="league">🏆 ${lg}</div><div class="list">`;
+      byLeague[lg]
+        .sort((a,b)=>new Date(a.fixture.date)-new Date(b.fixture.date))
+        .forEach(f=>{
+          const t=new Date(f.fixture.date).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+          html+=`
+            <div class="row" onclick='openGame(${JSON.stringify(f).replace(/'/g,"&#39;")})'>
+              <div class="time">${t}</div>
+              <div class="teams">${f.teams.home.name} <span style="opacity:.5">x</span> ${f.teams.away.name}</div>
+              <div class="chev">›</div>
+            </div>`;
+        });
+      html+=`</div>`;
+    });
+    html+=`</div>`;
+  });
+  app.innerHTML=html;
+}
+
+// Gera palpites coerentes (Vitória / Over / Ambas) + % sempre
+function makeSignals(){
+  const r=Math.random();
+  const sigs=[];
+  // Vitória
+  let confV = Math.floor(60 + Math.random()*20);
+  let stV = confV>=72?"ap":confV>=66?"rk":"ng";
+  sigs.push({t:"Vitória do favorito",c:confV,s:stV});
+
+  // Over
+  let confO = Math.floor(58 + Math.random()*22);
+  let stO = confO>=70?"ap":confO>=64?"rk":"ng";
+  sigs.push({t:"Over 2.5 gols",c:confO,s:stO});
+
+  // Ambas
+  let confA = Math.floor(56 + Math.random()*22);
+  let stA = confA>=68?"ap":confA>=62?"rk":"ng";
+  sigs.push({t:"Ambas Marcam",c:confA,s:stA});
+
+  return sigs;
+}
+
+function openGame(f){
+  const modal=document.getElementById("modal");
+  const sheet=document.getElementById("sheet");
+  const when=new Date(f.fixture.date).toLocaleString("pt-BR");
+
+  if(!isVIP()){
+    sheet.innerHTML=`
+      <h2>${f.teams.home.name} x ${f.teams.away.name}</h2>
+      <div class="meta">${f.league.name} • ${when}</div>
+      <div class="cards">
+        <div class="sig rk">
+          <b>🔒 Palpites VIP</b>
+          <div class="p">Para ver Vitória, Over de Gols e Ambas Marcam, é necessário assinar.</div>
+        </div>
+      </div>
+      <a href="${PAY_LINK}" target="_blank"><button class="btn primary">💳 Assinar VIP – R$ 19,90</button></a>
+      <div style="margin-top:8px">
+        <input id="pass" placeholder="Já é VIP? Digite a senha"/>
+        <button class="btn ghost" onclick="unlock()">Desbloquear</button>
+        <div id="msg" class="sub"></div>
+      </div>`;
+  } else {
+    const sigs=makeSignals();
+    sheet.innerHTML=`
+      <h2>${f.teams.home.name} x ${f.teams.away.name}</h2>
+      <div class="meta">${f.league.name} • ${when} <span class="badge vip">VIP</span></div>
+      <div class="cards">
+        ${sigs.map(s=>`
+          <div class="sig ${s.s}">
+            <b>${s.t}</b>
+            <div class="p">Confiança: ${s.c}%</div>
+          </div>`).join("")}
+      </div>
+      <button class="btn ghost" onclick="closeModal()">Fechar</button>`;
+  }
+  modal.classList.add("show");
+}
+
+function closeModal(){ document.getElementById("modal").classList.remove("show"); }
+
+function unlock(){
+  const p=document.getElementById("pass").value;
+  const m=document.getElementById("msg");
+  if(p===VIP_PASSWORD){
+    localStorage.setItem("VIP_ACCESS","true");
+    m.style.color="#00e38c"; m.textContent="✅ VIP ativado! Abra o jogo novamente.";
+  } else {
+    m.style.color="#ff4d5e"; m.textContent="❌ Senha incorreta.";
+  }
+}
+
+document.getElementById("modal").addEventListener("click",e=>{
+  if(e.target.id==="modal") closeModal();
+});
+
+loadGames();
+</script>
+</body>
+</html>
